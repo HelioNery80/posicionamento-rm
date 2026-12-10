@@ -4819,5 +4819,39 @@ var st2=document.createElement('style'); st2.textContent=css2; document.head.app
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
 })();
 </script>
+<style id="desk-css">
+/* ── Computador: ocupa a tela inteira ───────── */
+@media (min-width:1024px){
+  body{font-size:16px}
+  #app{max-width:min(1360px,94vw)}
+  .hdr{padding:14px 24px;border-radius:0 0 16px 16px}
+  .hdr-title.brand{font-size:18px}
+  .main{padding-bottom:120px}
+  .home-banner{margin:22px 24px 8px;padding:30px 32px 26px}
+  .home-banner h2{font-size:34px}
+  .home-banner p{font-size:15px;max-width:70ch}
+  .hero-scan{width:140px;height:140px}
+  .hero-stat b{font-size:26px}
+  .hero-stat span{font-size:11.5px}
+  .sec-label,.sec-hdr{padding-left:24px;padding-right:24px}
+  .region-list,.plane-list,.agenda-list,.gm-list,.cl-list,.cbr-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;padding:0 24px}
+  .region-thumb,.plane-thumb,.region-thumb svg,.plane-thumb svg,.region-thumb img,.plane-thumb img{width:84px;height:84px}
+  .region-name{font-size:16.5px}
+  .plane-name{font-size:15.5px}
+  .pos-card{margin:0 24px}
+  .pose-card{max-width:860px;margin-left:24px!important;margin-right:auto!important}
+  /* detalhe do plano: imagem à esquerda, explicação à direita */
+  .plane-detail{display:flow-root;padding:16px 24px 0}
+  .plane-detail>.btn3d-bar,.plane-detail>.hud-frame,.plane-detail>.gal-strip,.plane-detail>#c3d-wrap,.plane-detail>.ct-legend{float:left;clear:left;width:56%;margin-left:0;margin-right:0;box-sizing:border-box}
+  .plane-detail>.btn3d-bar{width:fit-content;max-width:56%}
+  .plane-detail>*:not(.btn3d-bar):not(.hud-frame):not(.gal-strip):not(#c3d-wrap):not(.ct-legend){margin-left:calc(56% + 24px)!important;margin-right:0!important}
+  .plane-detail>.hud-frame{position:sticky;top:80px}
+  .tabbar{max-width:720px}
+  .tab-btn{font-size:11.5px;padding:9px 6px 8px}
+}
+@media (min-width:1600px){
+  #app{max-width:1520px}
+}
+</style>
 </body>
 </html>
