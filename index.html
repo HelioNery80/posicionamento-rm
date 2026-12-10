@@ -4799,6 +4799,7 @@ function showPaywall(reason){
     if(buying) return; buying=true;
     var go=this, pkg=selPkg;
     go.disabled=true; msg.textContent='Abrindo o checkout…';
+    wrap.style.display='none';
     loadSdk().then(function(p){ return p.purchase({ rcPackage: pkg }); })
       .then(function(r){
         var ci=(r && r.customerInfo) || r;
@@ -4807,7 +4808,7 @@ function showPaywall(reason){
         else { msg.textContent='Compra concluída; aguardando confirmação…'; loadInfo(); }
       })
       .catch(function(e){ msg.textContent = isCancel(e) ? 'Compra cancelada.' : 'Não foi possível concluir a compra.'; })
-      .then(function(){ buying=false; paintCta(); });
+      .then(function(){ buying=false; paintCta(); if(!premium) wrap.style.display='flex'; });
   };
   wireRestore(msg);
   paintCta();
