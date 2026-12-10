@@ -4523,5 +4523,300 @@ if(typeof renderDetail==='function'){
 }
 })();
 </script>
+<script>
+/* ===== Posicionamento RM — assinatura Premium na versão WEB/PC =====
+   RevenueCat Web Billing + Paddle, mesmo caminho do Simulador RM (ver "Mapa de cobrança web").
+   Regra: NUNCA libera premium por falha (chave ausente, SDK fora do ar, erro de rede, cache). */
+(function(){
+'use strict';
+if(typeof window.PlayBilling!=='undefined') return;          // app Android usa a Google Play
+var BASE='https://helionery80.github.io/posicionamento-rm/';
+var C = window.APP_CONFIG = {
+  rcKeyWeb:    'pdl_qfrxhGsvBTjBhfMvkxPpHbdGfguU',   // chave PÚBLICA do SDK Web do RevenueCat (começa com pdl_)
+  entitlement: 'premium',
+  trialText:   '7 dias grátis',
+  freeRegions: ['cranio','coluna_cervical','coluna_toracica','coluna_lombar'],
+  privacyUrl:  BASE+'privacidade.html', termsUrl: BASE+'termos.html', refundUrl: BASE+'reembolso.html',
+  supportEmail:'nery.helio@gmail.com'
+};
+var SDK_URL = 'https://cdn.jsdelivr.net/npm/@revenuecat/purchases-js@1/+esm';
+var KEY = C.rcKeyWeb;
+var CONFIGURED = typeof KEY==='string' && KEY.length>4 && !/^REPLACE/i.test(KEY);
+var KA = 'prm_rc_anon_v1', KU = 'prm_rc_uid_v1';
+var UNAVAIL = 'Assinatura indisponível no momento.';
+var premium = false, offerings = null, mgmtUrl = null, loadingPlans = false;
+var purchases = null, SDK = null, ERR = null, sdkP = null;
+var memAnon = null, memUid = null;
+var wrap = null, selPkg = null, buying = false;
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function isLocked(id){ return !premium && (C.freeRegions||[]).indexOf(id) < 0; }
+window.Premium = { isPremium:function(){return premium;}, isLockedRegion:isLocked, openPaywall:function(r){showPaywall(r);}, openLegal:function(){showLegal();} };
+/* ---------- identidade (appUserId) ---------- */
+function anonId(){
+  if(memAnon) return memAnon;
+  var v = null; try{ v = localStorage.getItem(KA); }catch(e){}
+  if(!v){
+    try{ v = SDK && SDK.generateRevenueCatAnonymousAppUserId ? SDK.generateRevenueCatAnonymousAppUserId() : null; }catch(e){ v = null; }
+    if(!v) v = 'prm_' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,'0');}).join(''));
+    try{ localStorage.setItem(KA, v); }catch(e){}
+  }
+  memAnon = v; return v;
+}
+function currentId(){
+  if(memUid) return memUid;
+  var v = null; try{ v = localStorage.getItem(KU); }catch(e){}
+  return v || anonId();
+}
+function saveUid(v){ memUid = v; try{ localStorage.setItem(KU, v); }catch(e){} }
+
+/* ---------- SDK ---------- */
+function loadSdk(){
+  if(!CONFIGURED) return Promise.reject(new Error('sem chave'));
+  if(purchases) return Promise.resolve(purchases);
+  if(sdkP) return sdkP;
+  sdkP = import(SDK_URL).then(function(m){
+    var Pur = m.Purchases || (m.default && m.default.Purchases);
+    if(!Pur || typeof Pur.configure !== 'function') throw new Error('sdk');
+    SDK = Pur; ERR = m.ErrorCode || null;
+    purchases = Pur.isConfigured() ? Pur.getSharedInstance()
+      : Pur.configure({ apiKey: KEY, appUserId: currentId() });
+    return purchases;
+  }).catch(function(e){ sdkP = null; purchases = null; console.warn('RevenueCat Web SDK', e); throw e; });
+  return sdkP;
+}
+function active(ci){ var e=ci && ci.entitlements && ci.entitlements.active; return !!(e && e[C.entitlement||'premium']); }
+function setPremium(v){ v=!!v; var ch = v!==premium; premium=v; if(ch){ rerender(); } }
+/* só altera o estado com resposta válida do SDK; falha mantém o que já estava (nunca libera) */
+var infoSeq=0;
+function applyInfo(ci){ infoSeq++; mgmtUrl = (ci && ci.managementURL) || mgmtUrl; setPremium(active(ci)); return premium; }
+function loadInfo(){
+  if(!CONFIGURED) return Promise.resolve(premium);
+  var my=++infoSeq;
+  return loadSdk().then(function(p){ return p.getCustomerInfo(); })
+    .then(function(ci){ if(my===infoSeq) applyInfo(ci); return premium; })
+    .catch(function(){ return premium; });
+}
+var lastCheck=0;
+function recheck(){ var now=Date.now(); if(now-lastCheck<30000) return; lastCheck=now; loadInfo(); }
+/* privacidade: só consulta o RevenueCat no carregamento se este navegador JÁ tem um ID salvo (comprou/restaurou antes) */
+function hasSavedId(){ try{ return !!(localStorage.getItem(KU)||localStorage.getItem(KA)); }catch(e){ return false; } }
+function init(){
+  try{
+    rerender();
+    if(CONFIGURED && hasSavedId()) loadInfo();
+    /* ao voltar o foco para a aba, confirma de novo a assinatura (ex.: comprou em outra aba) */
+    window.addEventListener('focus', function(){ if(CONFIGURED && hasSavedId()) recheck(); });
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden && CONFIGURED && hasSavedId()) recheck(); });
+  }catch(e){ console.warn('premium-web init', e); }
+}
+
+
+/* ---------- bloqueios (regiões) ---------- */
+function regLabel(id){ var r=(typeof REGIONS!=='undefined'?REGIONS:[]).filter(function(x){return x.id===id;})[0]; return r?r.label:id; }
+var _sd=window.showDetail, _sp=window.showPlane, _rt=window._renderTab, _rh=window.renderHome, _hr=window.hdrRight;
+window.showDetail=showDetail=function(id){ if(isLocked(id)) return showPaywall('A região “'+regLabel(id)+'” é exclusiva para assinantes.'); return _sd(id); };
+window.showPlane=showPlane=function(id,pi){ if(isLocked(id)) return showDetail(id); return _sp(id,pi); };
+window._renderTab=_renderTab=function(tab,id,pi){ if((tab==='detail'||tab==='plane')&&isLocked(id)){ navStack=[{tab:'home'}]; tab='home'; } return _rt(tab,id,pi); };
+window.hdrRight=hdrRight=function(){ return '<button class="hdr-btn prm-star'+(premium?' on':'')+'" onclick="Premium.openPaywall(\'\')" aria-label="Premium" title="Premium">★</button>'+_hr(); };
+window.renderHome=renderHome=function(){ _rh.apply(this,arguments); decorate(); };
+function decorate(){
+  try{
+    var sc=document.getElementById('homeScreen'); if(!sc) return;
+    if(!premium && !sc.querySelector('.prm-banner')){
+      var list=sc.querySelector('.region-item'); var b=document.createElement('button'); b.type='button'; b.className='prm-banner';
+      b.innerHTML='<span class="prm-bstar">★</span><span><b>Desbloqueie tudo com o Premium</b><small>'+(CONFIGURED?'Todas as regiões, planos de aquisição e imagens':'Assinatura indisponível no momento')+'</small></span>';
+      b.onclick=function(){ showPaywall(''); };
+      if(list&&list.parentNode) list.parentNode.insertBefore(b,list);
+    }
+    if(premium) sc.querySelectorAll('.prm-banner').forEach(function(x){x.remove();});
+    sc.querySelectorAll('.region-item').forEach(function(el){
+      var m=/showDetail\('([^']+)'\)/.exec(el.getAttribute('onclick')||''); if(!m) return;
+      var lk=el.querySelector('.prm-lock');
+      if(isLocked(m[1])){ el.classList.add('prm-locked'); if(!lk){ var s=document.createElement('span'); s.className='prm-lock'; s.textContent='🔒 PRO'; el.appendChild(s); } }
+      else { el.classList.remove('prm-locked'); if(lk) lk.remove(); }
+    });
+  }catch(e){}
+}
+function rerender(){
+  try{ var t=(typeof navStack!=='undefined'&&navStack[navStack.length-1])||{tab:'home'}; _renderTab(t.tab,t.id,t.pi); }catch(e){}
+  try{ document.querySelectorAll('.prm-star').forEach(function(b){b.classList.toggle('on',premium);}); }catch(e){}
+  decorate();
+}
+/* ---------- UI ---------- */
+var css='#premBadgeX{position:fixed;right:12px;bottom:12px;z-index:2147483200;padding:7px 12px;border-radius:18px;border:1px solid #ffb84a;background:rgba(40,26,6,.94);color:#ffe2b0;font:700 12px system-ui;cursor:pointer;box-shadow:0 2px 10px #0008}'
++'#premBadgeX.on{border-color:#4be08a;color:#c9ffd9;background:rgba(6,40,22,.94)}'
++'#premWrap{position:fixed;inset:0;z-index:2147483600;background:rgba(2,5,10,.88);display:none;align-items:center;justify-content:center;font:14px system-ui;color:#e6eefc;padding:12px}'
++'#premBox{background:#0f1726;border:1px solid #34527a;border-radius:14px;max-width:460px;width:100%;max-height:96vh;overflow:auto;padding:18px}'
++'#premBox h2{margin:0 0 4px;font-size:20px;color:#ffd79a}#premBox .why{color:#ff9f9f;font-size:13px;margin:6px 0}'
++'#premBox ul{padding-left:18px;margin:8px 0;line-height:1.5}'
++'.premPlan{display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:10px;border:2px solid #34527a;background:#14223a;color:#e6eefc;cursor:pointer;font:inherit}'
++'.premPlan.sel{border-color:#ffb84a;background:#2a1f0c}.premPlan b{font-size:16px}.premPlan small{display:block;color:#c3d3ec;font-size:13px;margin-top:2px}'
++'.premTag{float:right;background:#ffb84a;color:#241600;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:700}'
++'#premGo{width:100%;margin-top:8px;padding:13px;border:0;border-radius:10px;background:#ffb84a;color:#241600;font:800 16px system-ui;cursor:pointer}#premGo[disabled]{opacity:.5;cursor:default}'
++'#premBox .lnk{background:none;border:0;color:#7db4ff;text-decoration:underline;cursor:pointer;font:13px system-ui;padding:4px}'
++'#premBox .fine{color:#a9bbd8;font-size:12.5px;line-height:1.45;margin-top:10px}#premMsg{min-height:18px;margin-top:6px;font-size:13px;color:#ffcf80}'
++'#premRestIn{width:100%;box-sizing:border-box;padding:9px;border-radius:8px;border:1px solid #34527a;background:#14223a;color:#e6eefc;font:14px system-ui}'
++'#premRestGo{margin-top:6px;width:100%;padding:10px;border:0;border-radius:8px;background:#7db4ff;color:#06203f;font:700 14px system-ui;cursor:pointer}';
+var st=document.createElement('style'); st.textContent=css; document.head.appendChild(st);
+function paintBadge(){ rerender(); }
+function close(){ wrap.style.display='none'; }
+function openUrl(u){
+  if(!u || !/^(https:|mailto:)/i.test(String(u))) return;
+  try{ var a=document.createElement('a'); a.href=u; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+  catch(e){ try{ window.open(u,'_blank'); }catch(_){} }
+}
+function manage(){ if(mgmtUrl) openUrl(mgmtUrl); }
+wrap = document.createElement('div'); wrap.id='premWrap'; document.body.appendChild(wrap);
+
+/* restaurar: o usuário informa o e-mail ou o ID usado na compra */
+function restoreRowHtml(){
+  return '<div id="premRestRow" style="display:none;margin-top:8px"><input id="premRestIn" type="text" autocomplete="off" placeholder="ID de restauração (veja em ★ › Sobre)"><button id="premRestGo" type="button">Restaurar</button></div>';
+}
+function wireRestore(msg){
+  var tgl=wrap.querySelector('#premRestore') || wrap.querySelector('#lgRest');
+  var row=wrap.querySelector('#premRestRow'), inp=wrap.querySelector('#premRestIn'), go=wrap.querySelector('#premRestGo');
+  if(!tgl||!row) return;
+  tgl.onclick=function(){ var show=row.style.display==='none'; row.style.display=show?'block':'none'; if(show&&inp) inp.focus(); };
+  go.onclick=function(){ doRestore(inp.value, msg); };
+}
+function doRestore(val, msg){
+  val=String(val||'').trim();
+  if(!val||val.length<20||val.length>128||val.indexOf('@')>=0||!/^[\w$:.\-]+$/.test(val)){ msg.textContent='Informe o ID de restauração (não use e-mail).'; return; }
+  if(!CONFIGURED){ msg.textContent=UNAVAIL; return; }
+  msg.textContent='Restaurando…';
+  var prev=currentId();
+  loadSdk().then(function(p){
+    return p.changeUser(val).then(function(ci){
+      if(active(ci)){ saveUid(val); applyInfo(ci); msg.textContent='Assinatura restaurada!'; setTimeout(close,900); return; }
+      return p.changeUser(prev).then(function(ci2){ setPremium(active(ci2)); msg.textContent='Nenhuma assinatura ativa encontrada para este ID.'; });
+    });
+  }).catch(function(){
+    msg.textContent='Falha ao restaurar. Tente novamente.';
+    try{ if(purchases && purchases.getAppUserId() !== prev) purchases.changeUser(prev).then(function(ci){ setPremium(active(ci)); }).catch(function(){}); }catch(e){}
+  });
+}
+
+/* ---------- planos (offering 'default': $rc_monthly e $rc_annual) ---------- */
+function pkgs(){
+  var o = offerings && offerings.all && offerings.all['default'];
+  var a = (o && o.availablePackages) || [];
+  var f = a.filter(function(p){ return /^\$rc_(monthly|annual)$/i.test(p.packageType||''); });
+  f.sort(function(x,y){ return isAnn(y)-isAnn(x); });
+  return f;
+}
+function isAnn(p){ return !!p && /annual/i.test(p.packageType||''); }
+function defPkg(pk){ for(var i=0;i<pk.length;i++){ if(isAnn(pk[i])) return pk[i]; } return pk[0]||null; }
+function priceOf(p){ var b=(p&&p.rcBillingProduct)||{}, cp=b.currentPrice||b.price||{}; return cp.formattedPrice || b.currentPriceString || ''; }
+function trialOf(p){
+  try{
+    var b=(p&&p.rcBillingProduct)||{}, so=b.defaultSubscriptionOption||{}, f=so.trial||so.freePhase||b.freeTrialPhase;
+    if(!f) return '';
+    var m=/^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?$/.exec(f.periodDuration||(f.billingPeriod&&f.billingPeriod.iso8601)||'');
+    if(!m) return C.trialText||'';
+    var u=[[m[1],'ano','anos'],[m[2],'mês','meses'],[m[3],'semana','semanas'],[m[4],'dia','dias']];
+    for(var i=0;i<u.length;i++){ var n=+u[i][0]; if(n) return n+' '+(n===1?u[i][1]:u[i][2])+' grátis'; }
+    return '';
+  }catch(e){ return ''; }
+}
+function plansHtml(pk){
+  var h='';
+  pk.forEach(function(p,i){
+    var ann=isAnn(p), trial=trialOf(p), pr=priceOf(p);
+    h+='<button type="button" class="premPlan'+(p===selPkg?' sel':'')+'" data-i="'+i+'">'+(ann?'<span class="premTag">MELHOR VALOR</span>':'')+'<b>'+(ann?'Anual':'Mensal')+' — '+esc(pr)+'/'+(ann?'ano':'mês')+'</b><small>'+(trial?esc(trial)+', depois ':'')+esc(pr)+(ann?' por ano':' por mês')+'. Renovação automática; cancele quando quiser.</small></button>';
+  });
+  return h;
+}
+function paintCta(){
+  var g=wrap.querySelector('#premGo'), d=wrap.querySelector('#premCtaInfo');
+  if(!g) return;
+  if(!CONFIGURED){ g.disabled=true; g.textContent=UNAVAIL.replace(/\.$/,''); if(d) d.textContent=''; return; }
+  if(!selPkg){ g.disabled=true; g.textContent=loadingPlans?'Carregando planos…':'Planos indisponíveis'; if(d) d.textContent=''; return; }
+  var t=trialOf(selPkg), pr=priceOf(selPkg), per=isAnn(selPkg)?'ano':'mês';
+  g.disabled=false;
+  g.textContent=t?('Começar '+t.replace(' grátis','')+' grátis'):('Assinar por '+pr+'/'+per);
+  if(d) d.textContent=(t?'Depois do teste, ':'')+'cobrança de '+pr+' por '+per+', renovada automaticamente. Cancele quando quiser.';
+}
+function renderPlans(){
+  var box=wrap.querySelector('#premPlans');
+  if(!box) return;
+  var pk=pkgs();
+  if(selPkg && pk.indexOf(selPkg)<0) selPkg=null;
+  if(!selPkg) selPkg=defPkg(pk);
+  if(!CONFIGURED) box.innerHTML='<div class="fine" style="font-size:13px">'+UNAVAIL+'</div>';
+  else if(!pk.length) box.innerHTML='<div class="fine" style="font-size:13px">'+(loadingPlans?'Carregando planos…':'Não foi possível carregar os planos agora. Verifique a conexão e tente novamente.')+'</div>';
+  else box.innerHTML=plansHtml(pk);
+  box.querySelectorAll('.premPlan').forEach(function(b){
+    b.onclick=function(){
+      selPkg=pk[+b.dataset.i];
+      box.querySelectorAll('.premPlan').forEach(function(x){ x.classList.toggle('sel', x===b); });
+      paintCta();
+    };
+  });
+  paintCta();
+}
+function refreshOfferings(){
+  if(!CONFIGURED){ renderPlans(); return Promise.resolve(); }
+  loadingPlans=true; renderPlans();
+  return loadSdk().then(function(p){ return p.getOfferings(); })
+    .then(function(o){ offerings=o; })
+    .catch(function(){ offerings=null; })
+    .then(function(){ loadingPlans=false; if(wrap.style.display!=='none') renderPlans(); });
+}
+function isCancel(e){
+  var E=ERR;
+  return !!e && ((!!E && e.errorCode!=null && E.UserCancelledError!=null && e.errorCode===E.UserCancelledError) || /cancel/i.test(String(e.message||'')));
+}
+
+/* ---------- telas ---------- */
+function showLegal(){
+  wrap.style.display='flex';
+  wrap.innerHTML='<div id="premBox" role="dialog" aria-modal="true"><h2>Sobre / Aviso legal</h2><p style="font-size:14px">Posicionamento RM — conteúdo educacional sobre posicionamento e planejamento de exames de ressonância magnética. Não substitui protocolos institucionais, manuais dos fabricantes nem orientação clínica ou de segurança em RM.</p><div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px"><button class="lnk" id="lgPriv" type="button">Política de privacidade</button><button class="lnk" id="lgTerms" type="button">Termos de uso</button><button class="lnk" id="lgRef" type="button">Política de reembolso</button><button class="lnk" id="lgSup" type="button">Suporte: '+esc(C.supportEmail||'')+'</button>'+(premium&&mgmtUrl?'<button class="lnk" id="lgMng" type="button">Gerenciar assinatura</button>':'')+'<button class="lnk" id="premRestore" type="button">Restaurar compra</button></div>'+restoreRowHtml()+'<div style="font-size:12px;opacity:.8;margin-top:6px;word-break:break-all">ID de restauração deste navegador: <b>'+esc((function(){try{return localStorage.getItem(KU)||localStorage.getItem(KA)||''}catch(e){return ''}})())+'</b><br>Guarde-o para restaurar a assinatura em outro navegador.</div><div id="premMsg"></div><div style="text-align:center;margin-top:8px"><button class="lnk" id="premClose" type="button">Fechar</button></div></div>';
+  var msg=wrap.querySelector('#premMsg');
+  wrap.querySelector('#premClose').onclick=close;
+  wrap.querySelector('#lgPriv').onclick=function(){ openUrl(C.privacyUrl); };
+  wrap.querySelector('#lgTerms').onclick=function(){ openUrl(C.termsUrl); };
+  wrap.querySelector('#lgRef').onclick=function(){ openUrl(C.refundUrl); };
+  wrap.querySelector('#lgSup').onclick=function(){ openUrl('mailto:'+C.supportEmail); };
+  var m=wrap.querySelector('#lgMng'); if(m) m.onclick=manage;
+  wireRestore(msg);
+}
+function showPaywall(reason){
+  wrap.style.display='flex';
+  wrap.innerHTML='<div id="premBox" role="dialog" aria-modal="true" aria-labelledby="premH"><h2 id="premH">⭐ Posicionamento RM Premium</h2>'+(reason?'<div class="why">'+esc(reason)+'</div>':'')
+  +'<ul><li>Todas as '+((typeof REGIONS!=='undefined')?REGIONS.length:36)+' regiões anatômicas (grátis: crânio e colunas)</li><li>Planos de aquisição, posicionamento e centralização</li><li>Imagens de referência de cada plano</li><li>Atualizações com novas regiões e imagens</li></ul>'
+  +'<div id="premPlans"></div><button id="premGo" type="button">Assinar</button><div id="premCtaInfo" style="font-size:14px;color:#dbe6f8;margin-top:8px;text-align:center"></div><div id="premMsg"></div>'
+  +'<div style="text-align:center"><button class="lnk" id="premRestore" type="button">Restaurar compra</button> <button class="lnk" id="premAbout" type="button">Sobre / ID</button> <button class="lnk" id="premClose" type="button">Agora não</button></div>'
+  +restoreRowHtml()
+  +'<div class="fine">A assinatura é renovada automaticamente ao fim de cada período (mensal ou anual) pelo valor exibido, cobrada pelo Paddle, vendedor oficial, no meio de pagamento escolhido no checkout. O teste grátis, quando oferecido, vale uma vez por conta e converte-se em assinatura paga se não for cancelado antes do fim do teste. Gerencie ou cancele a qualquer momento pelo botão Gerenciar assinatura (ou fale com o suporte). Conteúdo educacional: não substitui protocolos clínicos nem orientação profissional.<br><button class="lnk" id="premTerms" type="button">Termos de uso</button> · <button class="lnk" id="premPriv" type="button">Política de privacidade</button></div></div>';
+  var msg=wrap.querySelector('#premMsg');
+  wrap.querySelector('#premClose').onclick=close;
+  wrap.querySelector('#premTerms').onclick=function(){ openUrl(C.termsUrl); };
+  wrap.querySelector('#premPriv').onclick=function(){ openUrl(C.privacyUrl); };
+  wrap.querySelector('#premAbout').onclick=showLegal;
+  wrap.querySelector('#premGo').onclick=function(){
+    if(!CONFIGURED){ msg.textContent=UNAVAIL; return; }
+    if(!selPkg){ msg.textContent='Plano não carregado. Tente novamente.'; refreshOfferings(); return; }
+    if(buying) return; buying=true;
+    var go=this, pkg=selPkg;
+    go.disabled=true; msg.textContent='Abrindo o checkout…';
+    loadSdk().then(function(p){ return p.purchase({ rcPackage: pkg }); })
+      .then(function(r){
+        var ci=(r && r.customerInfo) || r;
+        applyInfo(ci);
+        if(premium){ msg.textContent='Pronto! Premium ativo. Obrigado!'; setTimeout(close,900); }
+        else { msg.textContent='Compra concluída; aguardando confirmação…'; loadInfo(); }
+      })
+      .catch(function(e){ msg.textContent = isCancel(e) ? 'Compra cancelada.' : 'Não foi possível concluir a compra.'; })
+      .then(function(){ buying=false; paintCta(); });
+  };
+  wireRestore(msg);
+  paintCta();
+  refreshOfferings();
+}
+var css2='.prm-banner{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin:0 0 12px;padding:12px 14px;border-radius:14px;border:1px solid #ffb84a88;background:linear-gradient(90deg,#2a1f0c,#1a2333);color:#ffe2b0;font:inherit;cursor:pointer}.prm-banner small{display:block;color:#c3d3ec;font-size:12px;font-weight:400}.prm-bstar{font-size:20px}.prm-lock{margin-left:auto;padding:3px 8px;border-radius:8px;border:1px solid #ffb84a88;color:#ffb84a;font:700 11px system-ui;white-space:nowrap}.region-item.prm-locked{opacity:.78}.prm-star{color:#ffb84a}.prm-star.on{color:#4be08a}';
+var st2=document.createElement('style'); st2.textContent=css2; document.head.appendChild(st2);
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
+})();
+</script>
 </body>
 </html>

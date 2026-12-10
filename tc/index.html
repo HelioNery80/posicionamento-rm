@@ -700,6 +700,10 @@ button:focus-visible,.region-item:focus-visible,.plane-item:focus-visible{outlin
 .anx-leg li.on{color:#ffbe3c;font-weight:600}
 .anx-n{font-size:12px;color:var(--fg2,inherit);margin:4px 0 0}
 </style>
+.pw-rest{display:flex;gap:6px;align-items:center;margin:4px 0}
+.pw-rest input{flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid var(--line,#34527a);background:transparent;color:inherit;font:13px ui-monospace,monospace}
+.pw-legal a{color:var(--accent)}
+.pw-id{word-break:break-all;font-family:ui-monospace,monospace;font-weight:600}
 
 <div id="app">
 <header class="hdr" id="mainHdr"><span class="hdr-title">Posicionamento em TC</span></header>
@@ -3663,7 +3667,7 @@ window.renderPlane=function(r,pi){
 // ═══════════════════════════════════════════════════════════════
 //  POSICIONAMENTO EM TC — interface
 // ═══════════════════════════════════════════════════════════════
-const APP_NAME='Posicionamento em TC', APP_VER='1.27';
+const APP_NAME='Posicionamento em TC', APP_VER='1.28';
 const ICO={
  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.2"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21"/></svg>',
  tri:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.6c0 4.5-3.2 8.2-7.5 9.4-4.3-1.2-7.5-4.9-7.5-9.4V6z"/><path d="M8.6 12.2l2.4 2.4 4.6-4.8"/></svg>',
@@ -4293,6 +4297,100 @@ window.androidBack=function(){try{const lo=document.getElementById('lgOv');if(lo
 [['tab-home',ICO.home],['tab-triagem',ICO.tri],['tab-agenda',ICO.ag],['tab-guias',ICO.guide]].forEach(([id,ic])=>{const t=document.querySelector('#'+id+' .tab-icon');if(t)t.innerHTML=ic;});
 loadState();showTab('home');if(typeof i18nInit==='function')i18nInit();
 
+// ═════════ COBRANÇA WEB (PC / navegador): RevenueCat Web Billing + Paddle ═════════
+// Mesmo caminho do Simulador RM (ver "Mapa de cobrança web"). No app Android o objeto
+// PlayBilling já existe (Google Play) e este bloco não faz nada.
+// Regra: falha (chave ausente, SDK fora do ar, rede, cache) NUNCA libera o Premium.
+(function(){
+if(typeof window.PlayBilling!=='undefined')return;
+var BASE='https://helionery80.github.io/posicionamento-rm/tc/';
+var C=window.CT_WEB={
+  rcKeyWeb:'pdl_BiSawOGxNKBQMQRabohfKOrczrbL',        // chave PÚBLICA do SDK Web do RevenueCat (começa com pdl_)
+  entitlement:'premium',
+  trialText:'7 dias grátis',
+  priceM:'R$ 19,99', priceA:'R$ 149,99', // só para exibir antes de carregar os planos
+  termsUrl:BASE+'termos.html', privacyUrl:BASE+'privacidade.html', refundUrl:BASE+'reembolso.html',
+  supportEmail:'nery.helio@gmail.com'
+};
+var OK=typeof C.rcKeyWeb==='string'&&C.rcKeyWeb.length>4&&!/^REPLACE/i.test(C.rcKeyWeb);
+var SDK_URL='https://cdn.jsdelivr.net/npm/@revenuecat/purchases-js@1/+esm';
+var KA='ptc_rc_anon_v1',KU='ptc_rc_uid_v1';
+var st={ready:!OK,premium:false,plans:[],error:'',web:true,configured:OK};
+var P=null,SDK=null,ERR=null,sdkP=null,pk={},mgmt=null,busy=false,seq=0;
+function push(){try{if(typeof window.onBillingUpdate==='function')window.onBillingUpdate(Object.assign({},st));}catch(e){}}
+function get(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function rnd(){try{return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,'0');}).join('');}catch(e){return String(Date.now())+Math.random().toString(16).slice(2);}}
+function anon(){var v=get(KA);if(!v){try{v=SDK&&SDK.generateRevenueCatAnonymousAppUserId?SDK.generateRevenueCatAnonymousAppUserId():null;}catch(e){v=null;}if(!v)v='ptc_'+rnd();set(KA,v);}return v;}
+function curId(){return get(KU)||anon();}
+function hasId(){return !!(get(KU)||get(KA));}
+function load(){
+  if(!OK)return Promise.reject(new Error('sem chave'));
+  if(P)return Promise.resolve(P);
+  if(sdkP)return sdkP;
+  sdkP=import(SDK_URL).then(function(m){
+    var Pu=m.Purchases||(m.default&&m.default.Purchases);
+    if(!Pu||typeof Pu.configure!=='function')throw new Error('sdk');
+    SDK=Pu;ERR=m.ErrorCode||null;
+    P=Pu.isConfigured()?Pu.getSharedInstance():Pu.configure({apiKey:C.rcKeyWeb,appUserId:curId()});
+    return P;
+  }).catch(function(e){sdkP=null;P=null;console.warn('RevenueCat Web SDK',e);throw e;});
+  return sdkP;
+}
+function active(ci){var e=ci&&ci.entitlements&&ci.entitlements.active;return !!(e&&e[C.entitlement]);}
+function apply(ci){mgmt=(ci&&ci.managementURL)||mgmt;st.premium=active(ci);}
+function iso(p){try{var b=(p&&p.rcBillingProduct)||{},so=b.defaultSubscriptionOption||{},f=so.trial||so.freePhase||b.freeTrialPhase;if(!f)return '';
+  var d=f.periodDuration||(f.billingPeriod&&f.billingPeriod.iso8601)||'';return /^P\d+[DWM]$/.test(d)?d:(d?'P7D':'');}catch(e){return '';}}
+function price(p){var b=(p&&p.rcBillingProduct)||{},cp=b.currentPrice||b.price||{};return cp.formattedPrice||b.currentPriceString||'';}
+function setPlans(o){
+  pk={};var all=o&&o.all&&o.all['default'],a=(all&&all.availablePackages)||[],out=[];
+  a.forEach(function(p){var t=p.packageType||'',ann=/annual/i.test(t);if(!/^\$rc_(monthly|annual)$/i.test(t))return;
+    var id=ann?'anual':'mensal';pk[id]=p;out.push({plan:id,offer:true,price:price(p)||(ann?C.priceA:C.priceM),period:ann?'P1Y':'P1M',trial:iso(p)});});
+  st.plans=out;
+}
+function refresh(){
+  if(!OK){st.ready=true;push();return Promise.resolve();}
+  var my=++seq;
+  return load().then(function(p){return Promise.all([p.getOfferings().catch(function(){return null;}),p.getCustomerInfo().catch(function(){return null;})]);})
+    .then(function(r){if(my!==seq)return;if(r[0])setPlans(r[0]);if(r[1])apply(r[1]);st.ready=true;
+      if(!st.plans.length&&!st.premium)st.error='Não foi possível carregar os planos agora. Verifique a conexão e tente novamente.';else if(!busy)st.error='';})
+    .catch(function(){st.ready=true;st.error='Assinatura indisponível no momento.';})
+    .then(push);
+}
+function isCancel(e){return !!e&&((!!ERR&&e.errorCode!=null&&ERR.UserCancelledError!=null&&e.errorCode===ERR.UserCancelledError)||/cancel/i.test(String(e.message||'')));}
+function buy(plan){
+  if(!OK){st.error='Assinatura indisponível no momento.';push();return;}
+  if(busy)return;
+  var p=pk[plan];if(!p){st.error='Planos ainda carregando. Tente de novo em instantes.';push();refresh();return;}
+  busy=true;st.error='Abrindo o pagamento…';push();
+  load().then(function(x){return x.purchase({rcPackage:p});})
+    .then(function(r){apply((r&&r.customerInfo)||r);st.error=st.premium?'':'Compra concluída; aguardando confirmação…';if(!st.premium)setTimeout(refresh,4000);})
+    .catch(function(e){st.error=isCancel(e)?'Compra cancelada.':'Não foi possível concluir a compra.';})
+    .then(function(){busy=false;push();});
+}
+function openUrl(u){if(!u||!/^(https:|mailto:)/i.test(String(u)))return;try{var a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();}catch(e){}}
+function manage(){if(mgmt)openUrl(mgmt);else openUrl('mailto:'+C.supportEmail+'?subject=Assinatura%20Posicionamento%20em%20TC');}
+function restore(val){
+  val=String(val||'').trim();
+  if(!val||val.length<20||val.length>128||val.indexOf('@')>=0||!/^[\w$:.\-]+$/.test(val)){st.error='Informe o ID de restauração (não use e-mail).';push();return;}
+  if(!OK){st.error='Assinatura indisponível no momento.';push();return;}
+  st.error='Restaurando…';push();var prev=curId();
+  load().then(function(p){return p.changeUser(val).then(function(ci){
+      if(active(ci)){set(KU,val);apply(ci);st.error='Assinatura restaurada!';return;}
+      return p.changeUser(prev).then(function(ci2){apply(ci2);st.error='Nenhuma assinatura ativa encontrada para este ID.';});
+    });})
+    .catch(function(){st.error='Falha ao restaurar. Tente novamente.';})
+    .then(push);
+}
+window.PlayBilling={web:true,cfg:C,status:function(){return JSON.stringify(st);},refresh:refresh,buy:buy,manage:manage,restore:restore,
+  id:function(){return get(KU)||get(KA)||'';},open:openUrl};
+/* privacidade: ao abrir, só consulta o RevenueCat se este navegador já tem um ID (comprou ou restaurou antes) */
+var last=0;function recheck(){var n=Date.now();if(n-last<30000)return;last=n;if(OK&&hasId())refresh();}
+setTimeout(function(){if(OK&&hasId())refresh();},0);
+window.addEventListener('focus',recheck);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)recheck();});
+})();
+
 // ═════════ ASSINATURA (Freemium) ═════════
 // Grátis: exames de Cabeça e pescoço e Tórax, triagem, agenda e "Sobre".
 // Premium (Google Play, produto "premium", planos "mensal" e "anual"): todos os exames, guias, cortes reais, simulador, calculadora, quiz e glossário.
@@ -4300,6 +4398,7 @@ const PLAY_URL='https://play.google.com/store/apps/details?id=com.nerysolution.p
 const FREE_GRP=new Set(['Cabeça e pescoço','Tórax']);
 const FREE_GUIDE=new Set(['ref']);
 const HAS_PLAY=typeof window.PlayBilling!=='undefined';
+const WEB_BILL=HAS_PLAY&&!!window.PlayBilling.web;
 let BILL={ready:false,premium:false,plans:[],error:''};
 try{if(HAS_PLAY)BILL=Object.assign(BILL,JSON.parse(PlayBilling.status()));else if(localStorage.getItem('ctPremDev')==='1')BILL.premium=true;}catch(e){}
 const _LI={en:0,es:1,mx:2,fr:3,hi:4,ja:5,ko:6,nl:7,de:8};
@@ -4319,10 +4418,15 @@ window.onBillingUpdate=function(s){
 
 // ── preços (vêm da Play; valores padrão só para exibição antes de carregar)
 function planInfo(id){const P=BILL.plans||[],p=P.find(x=>x.plan===id&&x.offer)||P.find(x=>x.plan===id);
- const def={mensal:{price:'R$ 9,90',period:'P1M'},anual:{price:'R$ 79,90',period:'P1Y'}}[id];
+ const W=WEB_BILL&&PlayBilling.cfg;
+ const def={mensal:{price:W?W.priceM:'R$ 9,90',period:'P1M'},anual:{price:W?W.priceA:'R$ 79,90',period:'P1Y'}}[id];
  return p?{price:p.price,period:p.period,trial:p.trial}:{...def,trial:''};}
 const perTxt=p=>({P1M:TR('/mês',['/mo','/mes',null,'/mois','/माह','/月','/월','/mnd','/Monat']),P1Y:TR('/ano',['/yr','/año',null,'/an','/वर्ष','/年','/년','/jr','/Jahr'])})[p]||'';
 const trialTxt=t=>{const m=/^P(\d+)([DWM])$/.exec(t||'');if(!m)return '';const n=+m[1],u={D:n>1?'dias':'dia',W:n>1?'semanas':'semana',M:n>1?'meses':'mês'}[m[2]];return TR(`${n} ${u} grátis`,[`${n}-${m[2]==='D'?'day':m[2]==='W'?'week':'month'} free trial`,`${n} ${u} gratis`,null,`${n} ${m[2]==='D'?'jours':m[2]==='W'?'semaines':'mois'} gratuits`,`${n} ${m[2]==='D'?'दिन':m[2]==='W'?'सप्ताह':'माह'} मुफ़्त`,`${n}${m[2]==='D'?'日間':m[2]==='W'?'週間':'か月'}無料`,`${n}${m[2]==='D'?'일':m[2]==='W'?'주':'개월'} 무료`,`${n} ${m[2]==='D'?'dagen':m[2]==='W'?'weken':'maanden'} gratis`,`${n} ${m[2]==='D'?'Tage':m[2]==='W'?'Wochen':'Monate'} gratis`]);};
+
+// ── informações da versão web (ID de restauração e textos legais)
+function webInfo(){if(!WEB_BILL)return '';const C=PlayBilling.cfg,id=PlayBilling.id();
+ return `<p class="pw-fine pw-legal"><a href="${C.termsUrl}" target="_blank" rel="noopener">Termos de uso</a> · <a href="${C.privacyUrl}" target="_blank" rel="noopener">Privacidade</a> · <a href="${C.refundUrl}" target="_blank" rel="noopener">Reembolso</a> · <a href="mailto:${C.supportEmail}">Suporte</a>${id?`<br>ID de restauração deste navegador: <b class="pw-id">${esc(id)}</b> — guarde para usar em outro computador.`:''}</p>`;}
 
 // ── tela de assinatura
 function openPaywall(why){
@@ -4348,13 +4452,18 @@ function renderPaywall(){
  let actions;
  if(isPremium()){
   actions=`<div class="pw-ok">${ICO.ok||''} Assinatura ativa — tudo liberado. Obrigado!</div>
-   ${HAS_PLAY?`<button class="pw-link" onclick="PlayBilling.manage()">Gerenciar assinatura no Google Play</button>`:''}`;
+   ${HAS_PLAY?`<button class="pw-link" onclick="PlayBilling.manage()">${WEB_BILL?'Gerenciar assinatura':'Gerenciar assinatura no Google Play'}</button>`:''}${WEB_BILL?webInfo():''}`;
+ }else if(WEB_BILL&&!PlayBilling.cfg||WEB_BILL&&!JSON.parse(PlayBilling.status()).configured){
+  actions=`<div class="pw-err">Assinatura indisponível no momento.</div><p class="pw-fine">Nesta versão para computador estão disponíveis os exames de cabeça e pescoço e de tórax, a triagem e a agenda.</p>${webInfo()}`;
  }else if(HAS_PLAY){
   actions=`<button class="pw-plan best" onclick="PlayBilling.buy('anual')"><span class="pw-pn">Anual${save>0?` <i>${TR('economize',['save','ahorra',null,'économisez','बचत','お得','절약','bespaar','spare'])} ${save}%</i>`:''}</span><span class="pw-pp"><b>${a.price}</b>${perTxt(a.period)}</span>${a.trial?`<span class="pw-tr">${trialTxt(a.trial)}</span>`:''}</button>
    <button class="pw-plan" onclick="PlayBilling.buy('mensal')"><span class="pw-pn">Mensal</span><span class="pw-pp"><b>${m.price}</b>${perTxt(m.period)}</span>${m.trial?`<span class="pw-tr">${trialTxt(m.trial)}</span>`:''}</button>
    ${BILL.error?`<div class="pw-err">${esc(BILL.error)}</div>`:''}
-   <button class="pw-link" onclick="PlayBilling.refresh()">Restaurar assinatura</button>
-   <p class="pw-fine">Pagamento pela sua conta Google Play. A assinatura renova automaticamente até ser cancelada; cancele quando quiser em Google Play › Pagamentos e assinaturas.</p>`;
+   ${WEB_BILL?`<button class="pw-link" onclick="document.getElementById('pwRest').hidden=!document.getElementById('pwRest').hidden">Restaurar assinatura</button>
+   <div id="pwRest" class="pw-rest" hidden><input id="pwRestIn" type="text" autocomplete="off" placeholder="ID de restauração"><button class="pw-link" onclick="PlayBilling.restore(document.getElementById('pwRestIn').value)">Restaurar</button></div>
+   <p class="pw-fine">Pagamento processado pelo Paddle, vendedor oficial (merchant of record). A assinatura renova automaticamente ao fim de cada período (mensal ou anual) pelo valor exibido; o teste grátis vale uma vez e vira assinatura paga se não for cancelado antes do fim. Cancele quando quiser pelo link do e-mail de compra do Paddle ou pelo suporte. Conteúdo educacional: não substitui protocolos institucionais nem orientação clínica.</p>${webInfo()}`
+   :`<button class="pw-link" onclick="PlayBilling.refresh()">Restaurar assinatura</button>
+   <p class="pw-fine">Pagamento pela sua conta Google Play. A assinatura renova automaticamente até ser cancelada; cancele quando quiser em Google Play › Pagamentos e assinaturas.</p>`}`;
  }else{
   actions=`<a class="pw-plan best" href="${PLAY_URL}" target="_blank" rel="noopener"><span class="pw-pn">Assinar no app Android</span><span class="pw-pp"><b>${a.price}</b>${perTxt('P1Y')} · <b>${m.price}</b>${perTxt('P1M')}</span></a>
    <p class="pw-fine">A assinatura é feita pelo Google Play, no app Android. Nesta versão web (e no iPhone) estão disponíveis os exames de cabeça e pescoço e de tórax, a triagem e a agenda.</p>`;
