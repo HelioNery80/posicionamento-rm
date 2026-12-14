@@ -4310,7 +4310,8 @@ var C=window.CT_WEB={
   trialText:'7 dias grátis',
   priceM:'R$ 19,99', priceA:'R$ 149,99', // só para exibir antes de carregar os planos
   termsUrl:BASE+'termos.html', privacyUrl:BASE+'privacidade.html', refundUrl:BASE+'reembolso.html',
-  supportEmail:'nery.helio@gmail.com'
+  supportEmail:'nery.helio@gmail.com',
+  payLink:'https://pay.rev.cat/uovqgcrvcoorcvcm'
 };
 var OK=typeof C.rcKeyWeb==='string'&&C.rcKeyWeb.length>4&&!/^REPLACE/i.test(C.rcKeyWeb);
 var SDK_URL='https://cdn.jsdelivr.net/npm/@revenuecat/purchases-js@1/+esm';
@@ -4358,8 +4359,13 @@ function refresh(){
     .then(push);
 }
 function isCancel(e){return !!e&&((!!ERR&&e.errorCode!=null&&ERR.UserCancelledError!=null&&e.errorCode===ERR.UserCancelledError)||/cancel/i.test(String(e.message||'')));}
+var LINK=typeof C.payLink==='string'&&/^https:\/\/pay\.rev\.cat\//.test(C.payLink)?C.payLink.replace(/\/+$/,''):'';
+var waitUntil=0,pollT=null;
+function payUrl(plan){var id=curId();if(!get(KU)&&!get(KA))set(KA,id);return LINK+'/'+encodeURIComponent(id)+'?package_id='+encodeURIComponent(plan==='anual'?'$rc_annual':'$rc_monthly');}
+function poll(){clearTimeout(pollT);if(st.premium||Date.now()>waitUntil)return;refresh();pollT=setTimeout(poll,6000);}
 function buy(plan){
   if(!OK){st.error='Assinatura indisponível no momento.';push();return;}
+  if(LINK){openUrl(payUrl(plan));waitUntil=Date.now()+20*60000;st.error='O pagamento abriu em uma nova aba. Depois de concluir, volte para esta aba: o Premium libera sozinho.';push();pollT=setTimeout(poll,8000);return;}
   if(busy)return;
   var p=pk[plan];if(!p){st.error='Planos ainda carregando. Tente de novo em instantes.';push();refresh();return;}
   busy=true;st.error='Abrindo o pagamento…';push();
@@ -4385,7 +4391,7 @@ function restore(val){
 window.PlayBilling={web:true,cfg:C,status:function(){return JSON.stringify(st);},refresh:refresh,buy:buy,manage:manage,restore:restore,
   id:function(){return get(KU)||get(KA)||'';},open:openUrl};
 /* privacidade: ao abrir, só consulta o RevenueCat se este navegador já tem um ID (comprou ou restaurou antes) */
-var last=0;function recheck(){var n=Date.now();if(n-last<30000)return;last=n;if(OK&&hasId())refresh();}
+var last=0;function recheck(){var n=Date.now();if(Date.now()<waitUntil&&!st.premium){last=n;refresh();return;}if(n-last<30000)return;last=n;if(OK&&hasId())refresh();}
 setTimeout(function(){if(OK&&hasId())refresh();},0);
 window.addEventListener('focus',recheck);
 document.addEventListener('visibilitychange',function(){if(!document.hidden)recheck();});
